@@ -62,6 +62,7 @@ window.VSApi = (function () {
     quorumMatrix: (id) => req(`/api/quorum/council/${id}/matrix`),
     reportFunnel: () => req("/api/reports/funnel"),
     reportWaterline: () => req("/api/reports/timelock-waterline"),
+    reportCancelConsistency: () => req("/api/reports/cancel-consistency"),
     reportConcentration: () => req("/api/reports/power-concentration"),
     reportLatency: () => req("/api/reports/execution-latency"),
   };

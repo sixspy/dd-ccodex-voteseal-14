@@ -1,6 +1,6 @@
 window.VSReports = {
   data() {
-    return { funnel: null, water: null, conc: null, latency: null, err: "" };
+    return { funnel: null, water: null, conc: null, latency: null, consistency: null, err: "" };
   },
   async mounted() {
     await this.load();
@@ -12,6 +12,7 @@ window.VSReports = {
         this.water = await VSApi.reportWaterline();
         this.conc = await VSApi.reportConcentration();
         this.latency = await VSApi.reportLatency();
+        this.consistency = await VSApi.reportCancelConsistency();
         this.err = "";
       } catch (e) {
         this.err = e.message;
@@ -21,6 +22,28 @@ window.VSReports = {
   template: `
   <div>
     <div class="msg err" v-if="err">{{ err }}</div>
+    <div class="panel" :style="consistency && !consistency.healthy ? 'border-color:#c0392b' : ''">
+      <h2>取消时锁回写账实核销
+        <span class="tag" :class="consistency && consistency.healthy ? 'ok' : 'bad'">
+          {{ consistency && consistency.healthy ? '账实同源' : '分裂 ' + consistency.drift_count }}
+        </span>
+      </h2>
+      <p class="msg ok" v-if="consistency && consistency.healthy">取消时锁均已同事务回写提案离队，漏斗待执行数可信。</p>
+      <p class="msg err" v-else>下列条目时锁态与提案态分裂（取消漏回写），漏斗把影子取消当成已清即假绿；须经时锁取消口联拒双写修复。</p>
+      <div class="table-wrap" v-if="consistency && consistency.drifts.length">
+        <table>
+          <thead><tr><th>时锁号</th><th>时锁态</th><th>提案</th><th>提案离队态</th></tr></thead>
+          <tbody>
+            <tr v-for="d in consistency.drifts" :key="d.queue_id">
+              <td>{{ d.timelock_code }}</td>
+              <td><span class="tag bad">{{ d.queue_status }}</span></td>
+              <td>{{ d.proposal_code }} (#{{ d.proposal_id }})</td>
+              <td><span class="tag warn">{{ d.proposal_status }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
     <div class="panel" v-if="funnel">
       <h2>提案漏斗</h2>
       <div class="grid-cards">

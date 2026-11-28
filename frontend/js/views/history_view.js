@@ -14,7 +14,9 @@ window.VSHistory = {
         <div class="tl-item" v-for="(r,i) in rows" :key="i">
           <div class="tl-dot"></div>
           <div class="tl-body">
-            <div class="t">{{ fmt(r.created_at) }} · {{ r.kind }} · {{ r.actor }}</div>
+            <div class="t">{{ fmt(r.created_at) }} · {{ r.kind }} · {{ r.actor }}
+              <span class="tag bad" v-if="r.action==='timelock.cancel'">取消时锁·提案离队联拒</span>
+            </div>
             <div>{{ r.action }} → {{ r.target }}</div>
             <div>{{ r.detail }}</div>
           </div>

@@ -13,6 +13,11 @@ from db import audit, connect, row_to_dict, rows_to_list
 router = APIRouter(prefix="/api/locks", tags=["locks"])
 
 
+def cancel_lock_key(queue_id: int) -> str:
+    """时锁取消互斥资源键：同一时锁条目全取消路径共用一把锁。"""
+    return f"timelock-cancel:{queue_id}"
+
+
 class LockBody(BaseModel):
     resource_key: str
     reason: str = ""

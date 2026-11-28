@@ -130,6 +130,14 @@ def cancel_proposal(proposal_id: int, user=Depends(require_roles("admin", "guard
     with connect() as conn:
         prop = conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone()
         assert_proposal_status(prop, "draft", "published", "voting")
+        # voteseal-14：已在时锁队列的提案（queued）只能由时锁取消口
+        # 锁内双写离队，禁止本口旁路改色制造双态分裂。
+        linked = conn.execute(
+            "SELECT 1 FROM timelock_queue WHERE proposal_id=? AND status IN ('queued','ready')",
+            (proposal_id,),
+        ).fetchone()
+        if linked:
+            raise HTTPException(409, "提案在时锁队列中，须经时锁取消口联拒双写离队")
         conn.execute("UPDATE proposals SET status='cancelled' WHERE id=?", (proposal_id,))
         audit(conn, user["username"], "proposal.cancel", prop["code"], "取消")
         conn.commit()

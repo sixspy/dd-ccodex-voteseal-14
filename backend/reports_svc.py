@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from auth import current_user
-from db import connect
+from db import connect, rows_to_list
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -32,6 +32,36 @@ def proposal_funnel(user=Depends(current_user)):
         return {
             "stages": [{"status": s, "count": int(counts.get(s, 0))} for s in stages],
             "total": sum(counts.values()),
+        }
+
+
+@router.get("/cancel-consistency")
+def cancel_consistency(user=Depends(current_user)):
+    """取消时锁回写提案的跨表账实核销（voteseal-14 假绿落点）。
+
+    双态分裂有两类，都点名时锁号与提案态，供报表页标红，
+    禁止只改时锁页角标、让漏斗把分裂取消当成已清假绿：
+      1. 时锁已终态（cancelled/executed/vetoed）而提案仍 queued；
+      2. 时锁仍在排队（queued/ready）而提案已离队。
+    """
+    with connect() as conn:
+        drifts = rows_to_list(
+            conn.execute(
+                "SELECT q.id AS queue_id, q.code AS timelock_code, "
+                "q.status AS queue_status, q.proposal_id AS proposal_id, "
+                "p.code AS proposal_code, p.status AS proposal_status "
+                "FROM timelock_queue q JOIN proposals p ON p.id=q.proposal_id "
+                "WHERE (q.status IN ('cancelled','executed','vetoed') "
+                "       AND p.status='queued') "
+                "   OR (q.status IN ('queued','ready') "
+                "       AND p.status!='queued') "
+                "ORDER BY q.id"
+            ).fetchall()
+        )
+        return {
+            "healthy": not drifts,
+            "drift_count": len(drifts),
+            "drifts": drifts,
         }
 
 

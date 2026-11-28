@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list
-from locks import release, try_acquire
+from locks import cancel_lock_key, release, try_acquire
 from policies import assert_proposal_status, assert_queue_status
 
 router = APIRouter(prefix="/api/timelock", tags=["timelock"])
@@ -86,14 +86,43 @@ def mark_ready(queue_id: int, user=Depends(require_roles("admin", "delegate"))):
 
 @router.post("/{queue_id}/cancel")
 def cancel_queue(queue_id: int, user=Depends(require_roles("admin", "guardian"))):
+    # 时锁取消互斥：两路抢同一条时锁，败方仅争用拒绝，零正式改。
+    key = cancel_lock_key(queue_id)
     with connect() as conn:
-        row = conn.execute("SELECT * FROM timelock_queue WHERE id=?", (queue_id,)).fetchone()
-        assert_queue_status(row, "queued", "ready")
-        conn.execute("UPDATE timelock_queue SET status='cancelled' WHERE id=?", (queue_id,))
-        conn.execute(
-            "UPDATE proposals SET status='cancelled' WHERE id=? AND status='queued'",
-            (row["proposal_id"],),
-        )
-        audit(conn, user["username"], "timelock.cancel", row["code"], "取消时锁")
-        conn.commit()
+        if not try_acquire(conn, key, user["username"], "timelock-cancel"):
+            raise HTTPException(409, "时锁取消争用中")
+        try:
+            row = conn.execute(
+                "SELECT * FROM timelock_queue WHERE id=?", (queue_id,)
+            ).fetchone()
+            assert_queue_status(row, "queued", "ready")
+            # 甲路径（联拒式）：取消口与提案离队须锁内双写、同事务核销。
+            # 先回写提案离开 queued；影响 0 行说明账实已分裂，
+            # 整笔拒写并回滚，时锁正式状态零改，绝不留下 cancelled 假态。
+            cur = conn.execute(
+                "UPDATE proposals SET status='cancelled' "
+                "WHERE id=? AND status='queued'",
+                (row["proposal_id"],),
+            )
+            if cur.rowcount != 1:
+                conn.rollback()
+                raise HTTPException(
+                    409,
+                    "提案未处于排队态，取消联拒：时锁正式状态零改",
+                )
+            conn.execute(
+                "UPDATE timelock_queue SET status='cancelled' WHERE id=?",
+                (queue_id,),
+            )
+            audit(
+                conn,
+                user["username"],
+                "timelock.cancel",
+                row["code"],
+                f"取消时锁并回写提案离队 proposal={row['proposal_id']}",
+            )
+            conn.commit()
+        finally:
+            release(conn, key, user["username"])
+            conn.commit()
         return get_queue(queue_id, user)

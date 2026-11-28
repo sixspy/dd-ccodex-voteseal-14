@@ -1,14 +1,21 @@
 window.VSProposals = {
   data() {
     return {
-      rows: [], err: "", detail: null,
+      rows: [], queueRows: [], err: "", detail: null,
       form: { code: "", council_id: 1, title: "", body: "", calldata_digest: "", note: "" },
       pub: { snapshot_id: 1, voting_secs: 3600 }
     };
   },
   async mounted(){ await this.load(); },
   methods: {
-    async load(){ try{ this.rows = await VSApi.proposals(); this.err=""; } catch(e){ this.err=e.message; } },
+    async load(){
+      try{
+        this.rows = await VSApi.proposals();
+        this.queueRows = await VSApi.timelock();
+        this.err="";
+      } catch(e){ this.err=e.message; }
+    },
+    queueOf(pid){ return this.queueRows.find(q => q.proposal_id === pid) || null; },
     async create(){ try{ await VSApi.createProposal(this.form); await this.load(); } catch(e){ this.err=e.message; } },
     async open(id){ try{ this.detail = await VSApi.getProposal(id); } catch(e){ this.err=e.message; } },
     async publish(id){ try{ await VSApi.publishProposal(id, this.pub); await this.load(); await this.open(id); } catch(e){ this.err=e.message; } },
@@ -33,11 +40,18 @@ window.VSProposals = {
       <h2>提案列表</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>编号</th><th>标题</th><th>状态</th><th>赞成/反对/弃权</th><th>操作</th></tr></thead>
+          <thead><tr><th>编号</th><th>标题</th><th>提案态</th><th>联动时锁态</th><th>赞成/反对/弃权</th><th>操作</th></tr></thead>
           <tbody>
             <tr v-for="r in rows" :key="r.id">
               <td>{{ r.code }}</td><td>{{ r.title }}</td>
-              <td><span class="tag">{{ r.status }}</span></td>
+              <td><span class="tag" :class="r.status==='cancelled'?'bad':(r.status==='queued'?'warn':'')">{{ r.status }}</span></td>
+              <td>
+                <template v-if="queueOf(r.id)">
+                  <span class="tag" :class="queueOf(r.id).status==='cancelled'?'bad':(queueOf(r.id).status==='queued'?'warn':'ok')">{{ queueOf(r.id).status }}</span>
+                  <span class="msg err" v-if="queueOf(r.id).status==='cancelled' && r.status==='queued'"> · 分裂：时锁已取消提案仍排队</span>
+                </template>
+                <span v-else class="msg">-</span>
+              </td>
               <td>{{ r.yes_power }} / {{ r.no_power }} / {{ r.abstain_power }}</td>
               <td>
                 <button class="btn ghost" @click="open(r.id)">打开</button>

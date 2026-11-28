@@ -1,0 +1,9 @@
+# 本地虚拟环境与字节码
+.venv/
+__pycache__/
+*.pyc
+
+# 测试/打压产生的本地库（仓库另跟踪基线 app.db、test_app.db）
+data/test_tl_can_*.db
+data/race_tl_cancel.db
+data/e2e_tl_cancel.db
